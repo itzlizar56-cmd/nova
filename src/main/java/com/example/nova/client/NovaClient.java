@@ -91,18 +91,9 @@ public class NovaClient implements ClientModInitializer {
         @Override
         protected void init() {
             int x = width - 190;
-            addRenderableWidget(Button.builder(Component.literal("Halo: " + (Cosmetics.halo ? "ON" : "OFF")), b -> {
-                Cosmetics.halo = !Cosmetics.halo;
-                rebuildWidgets();
-            }).bounds(10, 30, 90, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("Cape: " + (Cosmetics.cape ? "ON" : "OFF")), b -> {
-                Cosmetics.cape = !Cosmetics.cape;
-                rebuildWidgets();
-            }).bounds(10, 55, 90, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("Wings: " + (Cosmetics.wings ? "ON" : "OFF")), b -> {
-                Cosmetics.wings = !Cosmetics.wings;
-                rebuildWidgets();
-            }).bounds(10, 80, 90, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("Wardrobe"),
+                    btn -> minecraft.setScreen(new WardrobeScreen(this)))
+                    .bounds(10, 30, 90, 20).build());
             int ry = 115;
             for (String from : requests.stream().limit(3).toList()) {
                 addRenderableWidget(Button.builder(Component.literal("Accept " + from), b -> {
@@ -158,7 +149,7 @@ public class NovaClient implements ClientModInitializer {
         @Override
         public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
             renderBackground(graphics);
-            graphics.fill(width - 190, 0, width, height, 0xE0151520);
+            graphics.fill(width - 190, 0, width, height, 0xF01B1230);
             graphics.fill(width - 190, 0, width - 188, height, 0xFF8B5CF6);
             graphics.drawString(font, title, width - 180, 12, 0xC4B5FD);
             for (int i = 0; i < friends.size() && 60 + i * 24 < height - 60; i++) {
