@@ -10,7 +10,7 @@ public class HubScreen extends Screen {
     static boolean allowRequests = true;
 
     private final Screen parent;
-    private boolean settings = false;
+    boolean settings = false;
 
     HubScreen(Screen parent) {
         super(Component.literal("NOVA"));
@@ -22,7 +22,7 @@ public class HubScreen extends Screen {
         int x = width / 2 - 155;
         int y = height / 2 - 10;
         if (!settings) {
-            add("Social", x, y, 100, () -> minecraft.setScreen(new NovaClient.NovaScreen(this)));
+            add("Social", x, y, 100, () -> minecraft.setScreen(new SocialScreen(this)));
             add("Wardrobe", x + 105, y, 100, () -> minecraft.setScreen(new WardrobeScreen(this)));
             add("Settings", x + 210, y, 100, () -> { settings = true; rebuildWidgets(); });
         } else {

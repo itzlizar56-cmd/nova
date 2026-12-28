@@ -20,6 +20,11 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.ShareToLanScreen;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,8 +32,24 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class NovaClient implements ClientModInitializer {
-    private static final String REQUEST = "[Nova] friend request";
+    static final String REQUEST = "[Nova] friend request";
     static final Set<String> requests = new LinkedHashSet<>();
+    static final String ACCEPTED = "[Nova] friend accepted";
+    static final String DENIED = "[Nova] friend denied";
+    static final Set<String> sent = new java.util.HashSet<>(); // requests waiting for an answer
+    static int version = 0; // goes up when the social screen needs refreshing
+
+    private static void addFriend(String name) {
+        var file = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("nova_friends.txt");
+        try {
+            var list = new java.util.ArrayList<String>();
+            if (java.nio.file.Files.exists(file)) list.addAll(java.nio.file.Files.readAllLines(file));
+            if (!list.contains(name)) list.add(name);
+            java.nio.file.Files.write(file, list);
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
 
     @Override
     public void onInitializeClient() {
@@ -44,15 +65,26 @@ public class NovaClient implements ClientModInitializer {
             }
         });
 
+        // Answers to requests you sent
+        ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) -> {
+            if (sender == null) return;
+            String text = message.getString();
+            boolean yes = text.contains(ACCEPTED);
+            if ((yes || text.contains(DENIED)) && sent.remove(sender.getName().toLowerCase())) {
+                if (yes) addFriend(sender.getName());
+                version++;
+                HeadToast.show(yes ? "Request accepted" : "Request denied", sender.getName());
+            }
+        });
+
         // Spots friend requests sent by private message
         ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) -> {
             var me = net.minecraft.client.Minecraft.getInstance().player;
             if (HubScreen.allowRequests && sender != null && me != null && !sender.getName().equals(me.getGameProfile().getName())
                     && message.getString().contains(REQUEST)) {
                 requests.add(sender.getName());
-                var mc = net.minecraft.client.Minecraft.getInstance();
-                if (HubScreen.popups) SystemToast.add(mc.getToasts(), SystemToast.SystemToastIds.PERIODIC_NOTIFICATION,
-                        Component.literal("Friend request"), Component.literal(sender.getName() + " - press N"));
+                version++;
+                HeadToast.show("Friend request", sender.getName());
                 me.displayClientMessage(Component.literal("Nova: friend request from " + sender.getName() + ". Press N."), false);
             }
         });
@@ -67,131 +99,35 @@ public class NovaClient implements ClientModInitializer {
             }
         });
 
-        // Adds a button to the top left of the title screen
+        // Column of Nova buttons on the title screen and the pause menu
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
-            if (screen instanceof TitleScreen) {
-                Screens.getButtons(screen).add(Button.builder(Component.literal("Nova"),
-                        b -> client.setScreen(new HubScreen(screen)))
-                        .bounds(10, 10, 60, 20).build());
-            }
+            if (!(screen instanceof TitleScreen) && !(screen instanceof PauseScreen)) return;
+            int x = width - 85;
+            int y = height / 2 - 60;
+
+            Button host = button("Host", x, y, () -> client.setScreen(new ShareToLanScreen(screen)));
+            // Hosting only works inside your own world
+            host.active = client.hasSingleplayerServer() && !client.getSingleplayerServer().isPublished();
+            Screens.getButtons(screen).add(host);
+            Screens.getButtons(screen).add(button("Social", x, y + 24,
+                    () -> client.setScreen(new SocialScreen(screen))));
+            Screens.getButtons(screen).add(button("Wardrobe", x, y + 48,
+                    () -> client.setScreen(new WardrobeScreen(screen))));
+            Screens.getButtons(screen).add(button("Pictures", x, y + 72, () -> {
+                File folder = new File(client.gameDirectory, "screenshots");
+                folder.mkdirs();
+                Util.getPlatform().openFile(folder);
+            }));
+            Screens.getButtons(screen).add(button("Settings", x, y + 96, () -> {
+                HubScreen hub = new HubScreen(screen);
+                hub.settings = true;
+                client.setScreen(hub);
+            }));
         });
     }
 
-    static class NovaScreen extends Screen {
-        private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("nova_friends.txt");
-        private final Screen parent;
-        private final List<String> friends = new ArrayList<>();
-        private EditBox nameBox;
-        private String status = "";
-
-        NovaScreen(Screen parent) {
-            super(Component.literal("Nova Social"));
-            this.parent = parent;
-            try {
-                if (Files.exists(FILE)) friends.addAll(Files.readAllLines(FILE));
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
-        }
-
-        @Override
-        protected void init() {
-            int x = width - 190;
-            addRenderableWidget(Button.builder(Component.literal("Wardrobe"),
-                    btn -> minecraft.setScreen(new WardrobeScreen(this)))
-                    .bounds(10, 30, 90, 20).build());
-            int ry = 115;
-            for (String from : requests.stream().limit(3).toList()) {
-                addRenderableWidget(Button.builder(Component.literal("Accept " + from), b -> {
-                    requests.remove(from);
-                    if (!friends.contains(from)) friends.add(from);
-                    save();
-                }).bounds(10, ry, 130, 20).build());
-                addRenderableWidget(Button.builder(Component.literal("Ignore"), b -> {
-                    requests.remove(from);
-                    rebuildWidgets();
-                }).bounds(145, ry, 45, 20).build());
-                ry += 25;
-            }
-            nameBox = new EditBox(font, x + 10, 30, 120, 20, Component.literal("Friend name"));
-            nameBox.setMaxLength(16);
-            addRenderableWidget(nameBox);
-            addRenderableWidget(Button.builder(Component.literal("Add"), b -> {
-                String name = nameBox.getValue().trim();
-                if (name.matches("\\w{3,16}") && !friends.contains(name)) {
-                    friends.add(name);
-                    if (minecraft.player != null) {
-                        minecraft.player.connection.sendCommand("msg " + name + " " + REQUEST);
-                        status = "Sent friend request";
-                        if (HubScreen.popups) SystemToast.add(minecraft.getToasts(), SystemToast.SystemToastIds.PERIODIC_NOTIFICATION,
-                                Component.literal("Friend request sent"), Component.literal("to " + name));
-                    } else {
-                        status = "Added (join a world to send)";
-                    }
-                    save();
-                }
-            }).bounds(x + 135, 30, 45, 20).build());
-
-            // Shows as many friends as fit on screen
-            for (int i = 0; i < friends.size() && 80 + i * 24 < height - 60; i++) {
-                String name = friends.get(i);
-                int y = 80 + i * 24;
-                Button msg = Button.builder(Component.literal("Msg"),
-                        b -> minecraft.setScreen(new MessageScreen(this, name)))
-                        .bounds(x + 110, y, 45, 20).build();
-                msg.active = minecraft.level != null;
-                addRenderableWidget(msg);
-                addRenderableWidget(Button.builder(Component.literal("X"), b -> {
-                    friends.remove(name);
-                    save();
-                }).bounds(x + 160, y, 20, 20).build());
-            }
-            addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose())
-                    .bounds(x + 10, height - 30, 170, 20).build());
-        }
-
-        private void save() {
-            try {
-                Files.write(FILE, friends);
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
-            rebuildWidgets();
-        }
-
-        @Override
-        public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-            renderBackground(graphics);
-            graphics.fill(width - 190, 0, width, height, 0xF01B1230);
-            graphics.fill(width - 190, 0, width - 188, height, 0xFF8B5CF6);
-            graphics.drawString(font, title, width - 180, 12, 0xC4B5FD);
-            for (int i = 0; i < friends.size() && 80 + i * 24 < height - 60; i++) {
-                drawFace(graphics, friends.get(i), width - 180, 82 + i * 24);
-                graphics.drawString(font, friends.get(i), width - 160, 86 + i * 24, 0xFFFFFF);
-            }
-            // Preview of the name being typed, or the last result
-            String typed = nameBox.getValue().trim();
-            if (!typed.isEmpty()) {
-                boolean here = drawFace(graphics, typed, width - 180, 55);
-                graphics.drawString(font, here ? typed : "Not in your world", width - 160, 59, 0xFFFFFF);
-            } else {
-                graphics.drawString(font, status, width - 180, 59, 0x55FF55);
-            }
-            super.render(graphics, mouseX, mouseY, delta);
-        }
-
-        // Faces can only be shown for players in the same world or server
-        private boolean drawFace(GuiGraphics graphics, String name, int x, int y) {
-            var connection = minecraft.getConnection();
-            var info = connection == null ? null : connection.getPlayerInfo(name);
-            if (info == null) return false;
-            PlayerFaceRenderer.draw(graphics, info.getSkinLocation(), x, y, 16);
-            return true;
-        }
-
-        @Override
-        public void onClose() {
-            minecraft.setScreen(parent);
-        }
+    private static Button button(String label, int x, int y, Runnable action) {
+        return Button.builder(Component.literal(label).withStyle(ChatFormatting.LIGHT_PURPLE), b -> action.run())
+                .bounds(x, y, 80, 20).build();
     }
 }
