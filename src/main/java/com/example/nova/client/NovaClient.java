@@ -15,7 +15,9 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.ChatScreen;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,9 +25,32 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class NovaClient implements ClientModInitializer {
+    private static final String REQUEST = "[Nova] friend request";
+    static final Set<String> requests = new LinkedHashSet<>();
+
     @Override
     public void onInitializeClient() {
         Cosmetics.register();
+
+        // Saves Nova chat messages so they show in the chat window
+        ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) -> {
+            var me = net.minecraft.client.Minecraft.getInstance().player;
+            String text = message.getString();
+            int at = text.indexOf(MessageScreen.TAG);
+            if (at >= 0 && sender != null && me != null && !sender.getName().equals(me.getGameProfile().getName())) {
+                MessageScreen.add(sender.getName(), sender.getName() + ": " + text.substring(at + MessageScreen.TAG.length()));
+            }
+        });
+
+        // Spots friend requests sent by private message
+        ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) -> {
+            var me = net.minecraft.client.Minecraft.getInstance().player;
+            if (sender != null && me != null && !sender.getName().equals(me.getGameProfile().getName())
+                    && message.getString().contains(REQUEST)) {
+                requests.add(sender.getName());
+                me.displayClientMessage(Component.literal("Nova: friend request from " + sender.getName() + ". Press N."), false);
+            }
+        });
 
         // Press N in game to open the menu
         KeyMapping openKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
@@ -78,6 +103,19 @@ public class NovaClient implements ClientModInitializer {
                 Cosmetics.wings = !Cosmetics.wings;
                 rebuildWidgets();
             }).bounds(10, 80, 90, 20).build());
+            int ry = 115;
+            for (String from : requests.stream().limit(3).toList()) {
+                addRenderableWidget(Button.builder(Component.literal("Accept " + from), b -> {
+                    requests.remove(from);
+                    if (!friends.contains(from)) friends.add(from);
+                    save();
+                }).bounds(10, ry, 130, 20).build());
+                addRenderableWidget(Button.builder(Component.literal("Ignore"), b -> {
+                    requests.remove(from);
+                    rebuildWidgets();
+                }).bounds(145, ry, 45, 20).build());
+                ry += 25;
+            }
             nameBox = new EditBox(font, x + 10, 30, 120, 20, Component.literal("Friend name"));
             nameBox.setMaxLength(16);
             addRenderableWidget(nameBox);
@@ -85,6 +123,7 @@ public class NovaClient implements ClientModInitializer {
                 String name = nameBox.getValue().trim();
                 if (name.matches("\\w{3,16}") && !friends.contains(name)) {
                     friends.add(name);
+                    if (minecraft.player != null) minecraft.player.connection.sendCommand("msg " + name + " " + REQUEST);
                     save();
                 }
             }).bounds(x + 135, 30, 45, 20).build());
@@ -94,7 +133,7 @@ public class NovaClient implements ClientModInitializer {
                 String name = friends.get(i);
                 int y = 60 + i * 24;
                 Button msg = Button.builder(Component.literal("Msg"),
-                        b -> minecraft.setScreen(new ChatScreen("/msg " + name + " ")))
+                        b -> minecraft.setScreen(new MessageScreen(this, name)))
                         .bounds(x + 110, y, 45, 20).build();
                 msg.active = minecraft.level != null;
                 addRenderableWidget(msg);
