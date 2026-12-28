@@ -25,6 +25,8 @@ import java.util.List;
 public class NovaClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        Cosmetics.register();
+
         // Press N in game to open the menu
         KeyMapping openKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "Open Nova menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_N, "Nova"));
@@ -64,6 +66,18 @@ public class NovaClient implements ClientModInitializer {
         @Override
         protected void init() {
             int x = width - 190;
+            addRenderableWidget(Button.builder(Component.literal("Halo: " + (Cosmetics.halo ? "ON" : "OFF")), b -> {
+                Cosmetics.halo = !Cosmetics.halo;
+                rebuildWidgets();
+            }).bounds(10, 30, 90, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("Cape: " + (Cosmetics.cape ? "ON" : "OFF")), b -> {
+                Cosmetics.cape = !Cosmetics.cape;
+                rebuildWidgets();
+            }).bounds(10, 55, 90, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("Wings: " + (Cosmetics.wings ? "ON" : "OFF")), b -> {
+                Cosmetics.wings = !Cosmetics.wings;
+                rebuildWidgets();
+            }).bounds(10, 80, 90, 20).build());
             nameBox = new EditBox(font, x + 10, 30, 120, 20, Component.literal("Friend name"));
             nameBox.setMaxLength(16);
             addRenderableWidget(nameBox);
